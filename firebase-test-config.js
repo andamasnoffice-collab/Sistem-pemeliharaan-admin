@@ -1,12 +1,17 @@
-// Konfigurasi Firebase KHUSUS PENGUJIAN.
-// Buat project Firebase terpisah, lalu isi nilai dari Firebase Console > Project settings.
-// Jangan gunakan project uns-fleet-service atau kredensial produksi.
+// Firebase Emulator Suite only. This file contains no production credentials.
 export const firebaseConfig = {
-    apiKey: "REPLACE_WITH_TEST_API_KEY",
-    authDomain: "REPLACE_WITH_TEST_PROJECT_ID.firebaseapp.com",
-    databaseURL: "https://REPLACE_WITH_TEST_PROJECT_ID-default-rtdb.asia-southeast1.firebasedatabase.app",
-    projectId: "REPLACE_WITH_TEST_PROJECT_ID",
-    storageBucket: "REPLACE_WITH_TEST_PROJECT_ID.firebasestorage.app",
-    messagingSenderId: "REPLACE_WITH_TEST_MESSAGING_SENDER_ID",
-    appId: "REPLACE_WITH_TEST_APP_ID"
+    apiKey: "demo-api-key",
+    authDomain: "demo-uns-fleet-test.firebaseapp.com",
+    databaseURL: "https://demo-uns-fleet-test-default-rtdb.firebaseio.com",
+    projectId: "demo-uns-fleet-test",
+    storageBucket: "demo-uns-fleet-test.appspot.com",
+    messagingSenderId: "000000000000",
+    appId: "1:000000000000:web:0000000000000000000000"
+};
+
+export const useFirebaseEmulators = true;
+export const emulatorConfig = {
+    host: "127.0.0.1",
+    databasePort: 9000,
+    authUrl: "http://127.0.0.1:9099"
 };
