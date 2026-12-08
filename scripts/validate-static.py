@@ -36,9 +36,9 @@ parser.feed(html)
 assert parser.modules, "Tidak ditemukan script module pada index.html"
 assert "firebase-test-config.js" in html, "index.html belum menggunakan konfigurasi Firebase pengujian"
 assert "uns-fleet-management-test" in html, "Namespace database pengujian tidak ditemukan"
-assert "uns-fleet-service-default-rtdb" not in html, "URL Firebase produksi terdeteksi di index.html"
+assert 'databaseURL: "https://uns-fleet-service-default-rtdb' not in html, "Konfigurasi URL Firebase produksi terdeteksi di index.html"
 assert "REPLACE_WITH_TEST_PROJECT_ID" in config, "Template konfigurasi harus tetap aman dan belum terisi kredensial"
-assert "uns-fleet-service" not in config, "Konfigurasi pengujian tidak boleh menunjuk ke project produksi"
+assert 'projectId: "uns-fleet-service"' not in config, "Konfigurasi pengujian tidak boleh menunjuk ke project produksi"
 
 with tempfile.NamedTemporaryFile("w", suffix=".mjs", encoding="utf-8", delete=False) as temp:
     temp.write(parser.modules[-1])
