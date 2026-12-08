@@ -43,7 +43,7 @@ if (write.status !== 200) {
   throw new Error(`Authenticated RTDB write failed (${write.status}): ${write.body}`);
 }
 
-const read = await request(`${dbBase}${root}.json?auth=${encodeURIComponent(token)}`);
+const read = await request(`${dbBase}${root}.json?ns=${namespace}&auth=${encodeURIComponent(token)}`);
 if (read.status !== 200 || JSON.parse(read.body)?.status !== "ok") {
   throw new Error(`Authenticated RTDB read failed (${read.status}): ${read.body}`);
 }
