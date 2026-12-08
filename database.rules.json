@@ -1,0 +1,20 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "artifacts": {
+      "uns-fleet-management-test": {
+        "public": {
+          "data": {
+            ".read": "auth != null",
+            ".write": "auth != null"
+          },
+          "data_v2": {
+            ".read": "auth != null",
+            ".write": "auth != null"
+          }
+        }
+      }
+    }
+  }
+}
