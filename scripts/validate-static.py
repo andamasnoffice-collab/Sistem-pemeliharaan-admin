@@ -37,12 +37,13 @@ assert parser.modules, "Tidak ditemukan script module pada index.html"
 assert "firebase-test-config.js" in html, "index.html belum menggunakan konfigurasi Firebase pengujian"
 assert "uns-fleet-management-test" in html, "Namespace database pengujian tidak ditemukan"
 assert 'databaseURL: "https://uns-fleet-service-default-rtdb' not in html, "Konfigurasi URL Firebase produksi terdeteksi di index.html"
-assert "REPLACE_WITH_TEST_PROJECT_ID" in config, "Template konfigurasi harus tetap aman dan belum terisi kredensial"
-assert 'projectId: "uns-fleet-service"' not in config, "Konfigurasi pengujian tidak boleh menunjuk ke project produksi"
+assert "useFirebaseEmulators = true" in config, "Aplikasi harus menggunakan Firebase Emulator Suite"
+assert 'projectId: "demo-uns-fleet-test"' in config, "Project demo emulator tidak ditemukan"
 
 with tempfile.NamedTemporaryFile("w", suffix=".mjs", encoding="utf-8", delete=False) as temp:
     temp.write(parser.modules[-1])
     module_path = temp.name
 
 subprocess.run(["node", "--check", module_path], check=True)
-print("Static validation passed: HTML module syntax and Firebase test isolation.")
+assert "connectDatabaseEmulator" in html and "connectAuthEmulator" in html, "Koneksi Auth/RTDB emulator tidak ditemukan"
+print("Static validation passed: HTML module syntax and Firebase emulator isolation.")
