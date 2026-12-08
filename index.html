@@ -6215,13 +6215,13 @@ function doPost(e) {
                     if (!file) return;
                     const reader = new FileReader();
                     reader.onload = async (evt) => {
+                        let importedCount = 0;
+                        let updatedCount = 0;
                         try {
                             this.requireFirebaseUser();
                             const data = new Uint8Array(evt.target.result);
                             const workbook = XLSX.read(data, { type: 'array', cellDates: true });
                             const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
-                            let importedCount = 0;
-                            let updatedCount = 0;
                             for (const row of rows) {
                                 const plate = String(row['Plat Nomor'] || row['Plat'] || '').toUpperCase().trim();
                                 if (!plate) continue;
@@ -6270,7 +6270,10 @@ function doPost(e) {
                             this.showToast(`Import Excel Armada selesai (${importedCount} baru, ${updatedCount} diperbarui).`);
                         } catch (err) {
                             console.error('Gagal impor Excel armada:', err);
-                            this.showToast('Gagal impor Excel armada: ' + (err.message || 'Firebase menolak operasi.'));
+                            const progress = importedCount || updatedCount
+                                ? ` Sebagian proses sudah tersimpan: ${importedCount} baru, ${updatedCount} diperbarui.`
+                                : '';
+                            this.showToast('Import armada terhenti: ' + (err.message || 'Firebase menolak operasi.') + progress);
                         } finally {
                             if (e.target) e.target.value = '';
                         }
@@ -6286,13 +6289,14 @@ function doPost(e) {
                     if (!file) return;
                     const reader = new FileReader();
                     reader.onload = async (evt) => {
+                        let importedCount = 0;
+                        let updatedCount = 0;
+                        let statsWarningCount = 0;
                         try {
                             this.requireFirebaseUser();
                             const data = new Uint8Array(evt.target.result);
                             const workbook = XLSX.read(data, { type: 'array', cellDates: true });
                             const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
-                            let importedCount = 0;
-                            let updatedCount = 0;
                             let importSnapshot = [...(this.serviceLogs || [])];
 
                             for (const [idx, row] of rows.entries()) {
@@ -6328,14 +6332,24 @@ function doPost(e) {
                                     { ...log, _fbKey: logId }
                                 ];
                                 this.serviceLogs = importSnapshot;
-                                await this.recalculateVehicleServiceStats(plate, null, importSnapshot);
+                                try {
+                                    await this.recalculateVehicleServiceStats(plate, null, importSnapshot);
+                                } catch (statsErr) {
+                                    statsWarningCount++;
+                                    console.error('Log berhasil diimpor, statistik armada gagal diperbarui:', statsErr);
+                                }
                                 if (existingLog) updatedCount++;
                                 else importedCount++;
                             }
-                            this.showToast(`Import Excel transaksi selesai (${importedCount} baru, ${updatedCount} diperbarui).`);
+                            this.showToast(statsWarningCount
+                                ? `Import selesai: ${importedCount} baru, ${updatedCount} diperbarui. Statistik armada perlu diperiksa untuk ${statsWarningCount} kendaraan.`
+                                : `Import Excel transaksi selesai (${importedCount} baru, ${updatedCount} diperbarui).`);
                         } catch (err) {
                             console.error('Gagal impor Excel transaksi:', err);
-                            this.showToast('Gagal impor Excel transaksi: ' + (err.message || 'Firebase menolak operasi.'));
+                            const progress = importedCount || updatedCount
+                                ? ` Sebagian proses sudah tersimpan: ${importedCount} baru, ${updatedCount} diperbarui.`
+                                : '';
+                            this.showToast('Import transaksi terhenti: ' + (err.message || 'Firebase menolak operasi.') + progress);
                         } finally {
                             if (e.target) e.target.value = '';
                         }
