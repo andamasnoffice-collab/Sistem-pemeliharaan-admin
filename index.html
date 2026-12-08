@@ -2689,6 +2689,8 @@
                     isLoggingIn: false,
                     loginErrorMessage: '',
                     isSavingLog: false,
+                    isSavingOdometer: false,
+                    _rejectingServiceKey: '',
                     currentTab: 'overview',
                     cloudStatus: 'loading',
                     searchVehicle: '',
@@ -4249,24 +4251,47 @@
                     }
                 },
                 async saveUpdateKm() {
-                    const car = (this.vehicles || []).find(v => v.id === this.updateKmForm.vehicleId);
-                    if (car) {
-                        const oldKm = Number(car.currentKm) || 0;
-                        car.currentKm = Number(this.updateKmForm.newKm) || 0;
-                        const firebaseKey = car._fbKey || car.id || car.plate;
-                        try {
-                            await set(ref(db, `${this.activeDataRoot()}/vehicles/${firebaseKey}`), car);
-                            if (this.settings.autoSyncSheets && this.settings.sheetsWebhookUrl) this.syncToGoogleSheets();
-                            const detail = `Plat: ${car.plate} (${car.model})\nSopir: ${car.driver || 'Sopir UNS'}\nOdometer Lama: ${oldKm.toLocaleString('id-ID')} KM\nOdometer Baru: ${car.currentKm.toLocaleString('id-ID')} KM`;
-                            await this.dispatchSystemNotification('UPDATE ODOMETER KENDARAAN', detail);
-                            this.showToast(`Odometer ${car.plate} diperbarui ke ${car.currentKm.toLocaleString('id-ID')} KM.`);
-                        } catch (e) {
-                            console.error('Gagal simpan odometer:', e);
-                            this.showToast('Gagal menyimpan odometer ke Firebase: ' + (e.message || 'Error'), 'error');
-                            return;
-                        }
+                    if (this.isSavingOdometer) return;
+                    const car = (this.vehicles || []).find(v => String(v.id || v.plate) === String(this.updateKmForm.vehicleId));
+                    if (!car) {
+                        this.showToast('Armada tidak ditemukan. Muat ulang data lalu coba lagi.');
+                        return;
                     }
-                    this.modals.updateKm = false;
+                    const oldKm = Number(car.currentKm) || 0;
+                    const newKm = Number(this.updateKmForm.newKm);
+                    if (!Number.isFinite(newKm) || newKm < 0) {
+                        this.showToast('Odometer harus berupa angka nol atau lebih.');
+                        return;
+                    }
+                    const firebaseKey = String(car._fbKey || car.id || car.plate || '').trim();
+                    if (!firebaseKey) {
+                        this.showToast('Kunci Firebase armada tidak ditemukan.');
+                        return;
+                    }
+                    this.isSavingOdometer = true;
+                    try {
+                        this.requireFirebaseUser();
+                        await this.firebaseWriteWithTimeout(
+                            () => update(ref(db, `${this.activeDataRoot()}/vehicles/${firebaseKey}`), {
+                                currentKm: newKm,
+                                updatedAt: new Date().toISOString()
+                            }),
+                            'Pembaruan odometer'
+                        );
+                        car.currentKm = newKm;
+                        if (this.settings.autoSyncSheets && this.settings.sheetsWebhookUrl) {
+                            this.syncToGoogleSheets().catch(err => console.warn('Sync Sheets setelah update odometer gagal:', err));
+                        }
+                        const detail = `Plat: ${car.plate} (${car.model})\\nSopir: ${car.driver || 'Sopir UNS'}\\nOdometer Lama: ${oldKm.toLocaleString('id-ID')} KM\\nOdometer Baru: ${newKm.toLocaleString('id-ID')} KM`;
+                        this.dispatchSystemNotification('UPDATE ODOMETER KENDARAAN', detail).catch(err => console.warn('Notifikasi odometer gagal:', err));
+                        this.showToast(`Odometer ${car.plate} diperbarui ke ${newKm.toLocaleString('id-ID')} KM.`);
+                        this.modals.updateKm = false;
+                    } catch (e) {
+                        console.error('Gagal simpan odometer:', e);
+                        this.showToast('Gagal menyimpan odometer ke Firebase: ' + (e.message || 'Error'), 'error');
+                    } finally {
+                        this.isSavingOdometer = false;
+                    }
                 },
 
                 getComponentNameLabel(key) {
@@ -5428,8 +5453,13 @@ Ekstrak informasi berikut ke dalam format JSON:
                             totalCost: Number(totalCost) || 0
                         };
 
-                        // Simpan ke Firebase Realtime Database
-                        await set(ref(db, `${this.activeDataRoot()}/logs/${logId}`), newLog);
+                        // Firebase menjadi sumber utama: jangan tutup modal atau tampilkan sukses
+                        // sebelum sesi admin dan penulisan transaksi terkonfirmasi.
+                        this.requireFirebaseUser();
+                        await this.firebaseWriteWithTimeout(
+                            () => set(ref(db, `${this.activeDataRoot()}/logs/${logId}`), newLog),
+                            'Penyimpanan log servis'
+                        );
                         
                         // Jangan menunggu onValue(logs). Gunakan snapshot lokal yang sudah memuat log baru,
                         // sehingga statistik servis langsung konsisten setelah Save/Edit.
@@ -5462,59 +5492,57 @@ Ekstrak informasi berikut ke dalam format JSON:
                 async recalculateVehicleServiceStats(vehicleId, excludeLogId = null, logsSnapshot = null) {
                     if (!vehicleId) return false;
                     const car = (this.vehicles || []).find(v => v.id === vehicleId || v.plate === vehicleId);
-                    if (!car) return;
-
-                    car.isUnderService = false;
-                    car.targetWorkshop = '';
-                    car.inServiceNotes = '';
+                    if (!car) return false;
 
                     const sourceLogs = Array.isArray(logsSnapshot) ? logsSnapshot : (this.serviceLogs || []);
-                    const vLogs = sourceLogs.filter(l => (l.vehicleId === car.id || l.vehicleId === car.plate) && l.id !== excludeLogId);
-                    
+                    const vLogs = sourceLogs.filter(l =>
+                        (l.vehicleId === car.id || l.vehicleId === car.plate) && l.id !== excludeLogId
+                    );
+                    const workingCar = { ...car };
+                    workingCar.isUnderService = false;
+                    workingCar.targetWorkshop = '';
+                    workingCar.inServiceNotes = '';
+                    workingCar.inServiceDate = '';
+
                     const maxKm = vLogs.reduce((max, l) => Math.max(max, Number(l.km) || 0), 0);
-                    if (maxKm > Number(car.currentKm) || maxKm > 0) {
-                        car.currentKm = maxKm;
-                    }
+                    // Odometer berjalan tidak boleh turun hanya karena log servis lama diimpor/dihapus.
+                    workingCar.currentKm = Math.max(Number(car.currentKm) || 0, maxKm);
 
                     const routineLogs = vLogs.filter(l => l.isRoutine !== false);
                     if (routineLogs.length > 0) {
-                        const highestRoutineKm = Math.max(...routineLogs.map(l => Number(l.km) || 0));
-                        car.lastServiceKm = highestRoutineKm;
-
+                        workingCar.lastServiceKm = Math.max(...routineLogs.map(l => Number(l.km) || 0));
                         const validDates = routineLogs.map(l => this.parseLocalDate(l.date)).filter(Boolean);
                         if (validDates.length > 0) {
                             const latestDate = new Date(Math.max(...validDates.map(d => d.getTime())));
                             const y = latestDate.getFullYear();
                             const m = String(latestDate.getMonth() + 1).padStart(2, '0');
                             const d = String(latestDate.getDate()).padStart(2, '0');
-                            car.lastServiceDate = `${y}-${m}-${d}`;
+                            workingCar.lastServiceDate = `${y}-${m}-${d}`;
                         } else {
-                            car.lastServiceDate = '';
+                            workingCar.lastServiceDate = '';
                         }
                     } else {
-                        car.lastServiceKm = 0;
-                        car.lastServiceDate = '';
+                        workingCar.lastServiceKm = 0;
+                        workingCar.lastServiceDate = '';
                     }
 
-                    const sanitizedCar = {
-                        id: String(car.id || car.plate),
-                        plate: String(car.plate || car.id),
-                        model: String(car.model || 'Mobil Dinas'),
-                        driver: String(car.driver || '-'),
-                        category: String(car.category || 'Operasional'),
-                        currentKm: Number(car.currentKm) || 0,
-                        lastServiceKm: Number(car.lastServiceKm) || 0,
-                        lastServiceDate: String(car.lastServiceDate || ''),
-                        isUnderService: Boolean(car.isUnderService),
-                        targetWorkshop: String(car.targetWorkshop || ''),
-                        inServiceDate: String(car.inServiceDate || ''),
-                        inServiceNotes: String(car.inServiceNotes || ''),
-                        damageNotes: this.normalizeDamageNotes(car.damageNotes)
-                    };
-
-                    const firebaseKey = car._fbKey || car.id || car.plate;
+                    const firebaseKey = String(car._fbKey || car.id || car.plate || '').trim();
                     if (!firebaseKey) return false;
-                    await set(ref(db, `${this.activeDataRoot()}/vehicles/${firebaseKey}`), sanitizedCar);
+                    this.requireFirebaseUser();
+                    const serviceFields = {
+                        currentKm: Number(workingCar.currentKm) || 0,
+                        lastServiceKm: Number(workingCar.lastServiceKm) || 0,
+                        lastServiceDate: String(workingCar.lastServiceDate || ''),
+                        isUnderService: Boolean(workingCar.isUnderService),
+                        targetWorkshop: String(workingCar.targetWorkshop || ''),
+                        inServiceDate: String(workingCar.inServiceDate || ''),
+                        inServiceNotes: String(workingCar.inServiceNotes || '')
+                    };
+                    await this.firebaseWriteWithTimeout(
+                        () => update(ref(db, `${this.activeDataRoot()}/vehicles/${firebaseKey}`), serviceFields),
+                        'Pembaruan statistik servis armada'
+                    );
+                    Object.assign(car, serviceFields);
                     return true;
                 },
 
@@ -5645,11 +5673,36 @@ Ekstrak informasi berikut ke dalam format JSON:
                     this.modals.invoice = true;
                 },
                 async rejectInService(car) {
-                    car.isUnderService = false;
-                    car.targetWorkshop = '';
-                    car.inServiceNotes = '';
-                    await set(ref(db, `${this.activeDataRoot()}/vehicles/${car.id}`), car);
-                    this.showToast(`Pengajuan servis ${car.plate} dibatalkan.`);
+                    if (!car || this._rejectingServiceKey) return;
+                    const firebaseKey = String(car._fbKey || car.id || car.plate || '').trim();
+                    if (!firebaseKey) {
+                        this.showToast('Kunci Firebase armada tidak ditemukan. Muat ulang data lalu coba lagi.');
+                        return;
+                    }
+                    this._rejectingServiceKey = firebaseKey;
+                    try {
+                        this.requireFirebaseUser();
+                        await this.firebaseWriteWithTimeout(
+                            () => update(ref(db, `${this.activeDataRoot()}/vehicles/${firebaseKey}`), {
+                                isUnderService: false,
+                                targetWorkshop: '',
+                                inServiceNotes: '',
+                                inServiceDate: '',
+                                updatedAt: new Date().toISOString()
+                            }),
+                            'Pembatalan pengajuan servis'
+                        );
+                        car.isUnderService = false;
+                        car.targetWorkshop = '';
+                        car.inServiceNotes = '';
+                        car.inServiceDate = '';
+                        this.showToast(`Pengajuan servis ${car.plate} berhasil dibatalkan.`);
+                    } catch (err) {
+                        console.error('Gagal membatalkan pengajuan servis:', err);
+                        this.showToast('Gagal membatalkan pengajuan servis: ' + (err.message || 'Firebase menolak operasi.'));
+                    } finally {
+                        this._rejectingServiceKey = '';
+                    }
                 },
                 async deleteLogDirect(log) {
                     if (!log || this._deletingLogKey) return;
@@ -6143,99 +6196,135 @@ function doPost(e) {
                 triggerVehicleExcelImport() {
                     this.$refs.vehicleExcelInput.click();
                 },
-                importVehiclesExcel(e) {
-                    const file = e.target.files[0];
+                async importVehiclesExcel(e) {
+                    const file = e.target.files && e.target.files[0];
                     if (!file) return;
                     const reader = new FileReader();
-                    reader.onload = (evt) => {
+                    reader.onload = async (evt) => {
                         try {
+                            this.requireFirebaseUser();
                             const data = new Uint8Array(evt.target.result);
                             const workbook = XLSX.read(data, { type: 'array', cellDates: true });
                             const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
-                            rows.forEach(r => {
-                                const plate = (r['Plat Nomor'] || r['Plat'] || '').toUpperCase().trim();
-                                if (plate) {
-                                    const car = {
-                                        id: plate,
-                                        plate,
-                                        model: r['Model'] || r['Tipe'] || 'Mobil Dinas',
-                                        driver: r['Sopir'] || r['Pengemudi'] || '-',
-                                        category: r['Kategori'] || 'Operasional',
-                                        peruntukan: String(r['Peruntukan'] || r['Peruntukkan'] || '').trim(),
-                                        currentKm: Number(r['Odometer']) || 0,
-                                        isUnderService: false
-                                    };
-                                    set(ref(db, `${this.activeDataRoot()}/vehicles/${plate}`), car);
+                            let importedCount = 0;
+                            let updatedCount = 0;
+                            for (const row of rows) {
+                                const plate = String(row['Plat Nomor'] || row['Plat'] || '').toUpperCase().trim();
+                                if (!plate) continue;
+                                const existing = (this.vehicles || []).find(v =>
+                                    String(v.plate || v.id || '').toUpperCase().trim() === plate
+                                );
+                                const firebaseKey = String(existing?._fbKey || existing?.id || plate);
+                                const imported = {
+                                    id: String(existing?.id || plate),
+                                    plate,
+                                    model: String(row['Model'] || row['Tipe'] || existing?.model || 'Mobil Dinas'),
+                                    driver: String(row['Sopir'] || row['Pengemudi'] || existing?.driver || '-'),
+                                    category: String(row['Kategori'] || existing?.category || 'Operasional'),
+                                    peruntukan: String(row['Peruntukan'] || row['Peruntukkan'] || existing?.peruntukan || '').trim()
+                                };
+                                const kmRaw = row['Odometer'];
+                                if (kmRaw !== undefined && kmRaw !== null && String(kmRaw).trim() !== '') {
+                                    const km = Number(kmRaw);
+                                    if (!Number.isFinite(km) || km < 0) throw new Error(`Odometer tidak valid untuk ${plate}.`);
+                                    imported.currentKm = Math.max(Number(existing?.currentKm) || 0, km);
                                 }
-                            });
-                            this.showToast('Import Excel Armada Selesai!');
-                        } catch(err) {
-                            this.showToast('Gagal impor Excel armada: ' + err.message);
+                                if (existing) {
+                                    await this.firebaseWriteWithTimeout(
+                                        () => update(ref(db, `${this.activeDataRoot()}/vehicles/${firebaseKey}`), imported),
+                                        `Pembaruan armada ${plate}`
+                                    );
+                                    Object.assign(existing, imported);
+                                    updatedCount++;
+                                } else {
+                                    Object.assign(imported, {
+                                        currentKm: Number(imported.currentKm) || 0,
+                                        isActive: true,
+                                        isUnderService: false,
+                                        lastServiceKm: 0,
+                                        lastServiceDate: '',
+                                        damageNotes: []
+                                    });
+                                    await this.firebaseWriteWithTimeout(
+                                        () => set(ref(db, `${this.activeDataRoot()}/vehicles/${firebaseKey}`), imported),
+                                        `Impor armada ${plate}`
+                                    );
+                                    this.vehicles = [...(this.vehicles || []), { ...imported, _fbKey: firebaseKey }];
+                                    importedCount++;
+                                }
+                            }
+                            this.showToast(`Import Excel Armada selesai (${importedCount} baru, ${updatedCount} diperbarui).`);
+                        } catch (err) {
+                            console.error('Gagal impor Excel armada:', err);
+                            this.showToast('Gagal impor Excel armada: ' + (err.message || 'Firebase menolak operasi.'));
+                        } finally {
+                            if (e.target) e.target.value = '';
                         }
                     };
+                    reader.onerror = () => this.showToast('Gagal membaca file Excel armada.');
                     reader.readAsArrayBuffer(file);
                 },
                 triggerLogExcelImport() {
                     this.$refs.logExcelInput.click();
                 },
-                importLogsExcel(e) {
-                    const file = e.target.files[0];
+                async importLogsExcel(e) {
+                    const file = e.target.files && e.target.files[0];
                     if (!file) return;
                     const reader = new FileReader();
                     reader.onload = async (evt) => {
                         try {
+                            this.requireFirebaseUser();
                             const data = new Uint8Array(evt.target.result);
                             const workbook = XLSX.read(data, { type: 'array', cellDates: true });
                             const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
                             let importedCount = 0;
                             let updatedCount = 0;
 
-                            for (const [idx, r] of rows.entries()) {
-                                const plate = (r['Plat Nomor'] || r['Plat'] || '').toUpperCase().trim();
-                                if (plate) {
-                                    const rawInv = r['No Invoice'] || r['Invoice'] || '';
-                                    const cleanInv = this.normalizeInvoice(rawInv);
-
-                                    const existingLog = cleanInv ? (this.serviceLogs || []).find(l => 
-                                        this.normalizeInvoice(l.invoiceNo) === cleanInv
-                                    ) : null;
-
-                                    const logId = existingLog ? existingLog.id : ('LOG-' + Date.now() + '-' + idx);
-                                    const cost = Number(r['Total Biaya'] || r['Biaya']) || 0;
-                                    
-                                    let dateVal = r['Tanggal'];
-                                    if (dateVal) {
-                                        dateVal = this.formatStandardIsoDate(dateVal);
-                                    }
-
-                                    const log = {
-                                        id: logId,
-                                        vehicleId: plate,
-                                        workshop: r['Bengkel'] || 'Nasmoco',
-                                        date: dateVal || new Date().toISOString().substring(0, 10),
-                                        km: Number(r['Odometer']) || 0,
-                                        invoiceNo: rawInv,
-                                        isRoutine: true,
-                                        items: [{ name: r['Rincian'] || 'Servis Maintenance', cost }],
-                                        totalCost: cost
-                                    };
-
-                                    await set(ref(db, `${this.activeDataRoot()}/logs/${logId}`), log);
-                                    const logsForCalculation = [
-                                        ...(this.serviceLogs || []).filter(l => l.id !== log.id),
-                                        log
-                                    ];
-                                    await this.recalculateVehicleServiceStats(plate, null, logsForCalculation);
-
-                                    if (existingLog) updatedCount++;
-                                    else importedCount++;
-                                }
+                            for (const [idx, row] of rows.entries()) {
+                                const plate = String(row['Plat Nomor'] || row['Plat'] || '').toUpperCase().trim();
+                                if (!plate) continue;
+                                const rawInv = row['No Invoice'] || row['Invoice'] || '';
+                                const cleanInv = this.normalizeInvoice(rawInv);
+                                const existingLog = cleanInv ? (this.serviceLogs || []).find(l =>
+                                    this.normalizeInvoice(l.invoiceNo) === cleanInv
+                                ) : null;
+                                const logId = String(existingLog?._fbKey || existingLog?.id || ('LOG-' + Date.now() + '-' + idx));
+                                const cost = Number(row['Total Biaya'] || row['Biaya']) || 0;
+                                let dateVal = row['Tanggal'];
+                                if (dateVal) dateVal = this.formatStandardIsoDate(dateVal);
+                                const log = {
+                                    id: existingLog?.id || logId,
+                                    vehicleId: plate,
+                                    workshop: row['Bengkel'] || 'Nasmoco',
+                                    date: dateVal || new Date().toISOString().substring(0, 10),
+                                    km: Number(row['Odometer']) || 0,
+                                    invoiceNo: rawInv,
+                                    isRoutine: true,
+                                    items: [{ name: row['Rincian'] || 'Servis Maintenance', cost }],
+                                    totalCost: cost
+                                };
+                                if (!Number.isFinite(log.km) || log.km < 0) throw new Error(`Odometer transaksi tidak valid untuk ${plate}.`);
+                                await this.firebaseWriteWithTimeout(
+                                    () => set(ref(db, `${this.activeDataRoot()}/logs/${logId}`), log),
+                                    `Impor log ${plate}`
+                                );
+                                const logsForCalculation = [
+                                    ...(this.serviceLogs || []).filter(l => String(l.id || '') !== String(log.id)),
+                                    log
+                                ];
+                                await this.recalculateVehicleServiceStats(plate, null, logsForCalculation);
+                                if (existingLog) updatedCount++;
+                                else importedCount++;
                             }
-                            this.showToast(`Import Excel Selesai! (${importedCount} baru, ${updatedCount} diperbarui)`);
-                        } catch(err) {
-                            this.showToast('Gagal impor Excel transaksi: ' + err.message);
+                            this.showToast(`Import Excel transaksi selesai (${importedCount} baru, ${updatedCount} diperbarui).`);
+                        } catch (err) {
+                            console.error('Gagal impor Excel transaksi:', err);
+                            this.showToast('Gagal impor Excel transaksi: ' + (err.message || 'Firebase menolak operasi.'));
+                        } finally {
+                            if (e.target) e.target.value = '';
                         }
                     };
+                    reader.onerror = () => this.showToast('Gagal membaca file Excel transaksi.');
                     reader.readAsArrayBuffer(file);
                 },
                 exportVehiclesExcel() {
