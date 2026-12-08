@@ -4676,6 +4676,7 @@
                 },
 
                 async uploadFileToGoogleDrive(base64Data, mimeType, fileName) {
+                    if (appId === 'uns-fleet-management-test') return null;
                     const webhookUrl = String(this.settings.sheetsWebhookUrl || '').trim();
                     if (!webhookUrl) {
                         return null;
@@ -5928,6 +5929,10 @@ Ekstrak informasi berikut ke dalam format JSON:
                     return await this.sendTelegramMessage(fullText);
                 },
                 async sendTelegramMessage(text) {
+                    if (appId === 'uns-fleet-management-test') {
+                        console.info('Telegram dinonaktifkan pada branch pengujian.');
+                        return false;
+                    }
                     const botToken = String(this.settings.telegramBotToken || '').trim();
                     const chatId = String(this.settings.telegramChatId || '').trim();
                     const message = String(text || '').trim();
@@ -6137,6 +6142,10 @@ function doPost(e) {
                     this.showToast('Kode Google Apps Script berhasil disalin ke clipboard!');
                 },
                 async syncToGoogleSheets() {
+                    if (appId === 'uns-fleet-management-test') {
+                        console.info('Google Sheets dinonaktifkan pada branch pengujian.');
+                        return false;
+                    }
                     if (!this.settings.sheetsWebhookUrl) {
                         this.showToast('Isi Google Apps Script Web App URL terlebih dahulu!');
                         return;
