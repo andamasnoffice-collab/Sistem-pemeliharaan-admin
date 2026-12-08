@@ -45,6 +45,8 @@ Rules berikut hanya mengizinkan pengguna yang sudah login membaca/menulis namesp
 
 ## 4. Jalankan pengujian
 
+Setiap commit pada branch ini juga menjalankan pemeriksaan sintaks statis melalui GitHub Actions.
+
 1. Commit konfigurasi Firebase test yang sudah diisi ke branch ini (jangan ke `main`).
 2. Buka aplikasi dari branch / deployment pengujian.
 3. Login menggunakan akun admin test.
