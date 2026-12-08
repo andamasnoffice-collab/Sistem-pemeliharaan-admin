@@ -6279,13 +6279,14 @@ function doPost(e) {
                             const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
                             let importedCount = 0;
                             let updatedCount = 0;
+                            let importSnapshot = [...(this.serviceLogs || [])];
 
                             for (const [idx, row] of rows.entries()) {
                                 const plate = String(row['Plat Nomor'] || row['Plat'] || '').toUpperCase().trim();
                                 if (!plate) continue;
                                 const rawInv = row['No Invoice'] || row['Invoice'] || '';
                                 const cleanInv = this.normalizeInvoice(rawInv);
-                                const existingLog = cleanInv ? (this.serviceLogs || []).find(l =>
+                                const existingLog = cleanInv ? importSnapshot.find(l =>
                                     this.normalizeInvoice(l.invoiceNo) === cleanInv
                                 ) : null;
                                 const logId = String(existingLog?._fbKey || existingLog?.id || ('LOG-' + Date.now() + '-' + idx));
@@ -6308,11 +6309,12 @@ function doPost(e) {
                                     () => set(ref(db, `${this.activeDataRoot()}/logs/${logId}`), log),
                                     `Impor log ${plate}`
                                 );
-                                const logsForCalculation = [
-                                    ...(this.serviceLogs || []).filter(l => String(l.id || '') !== String(log.id)),
-                                    log
+                                importSnapshot = [
+                                    ...importSnapshot.filter(l => String(l.id || '') !== String(log.id)),
+                                    { ...log, _fbKey: logId }
                                 ];
-                                await this.recalculateVehicleServiceStats(plate, null, logsForCalculation);
+                                this.serviceLogs = importSnapshot;
+                                await this.recalculateVehicleServiceStats(plate, null, importSnapshot);
                                 if (existingLog) updatedCount++;
                                 else importedCount++;
                             }
