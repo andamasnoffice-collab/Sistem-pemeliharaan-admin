@@ -997,8 +997,7 @@
                                 <select v-model="logVehicleFilter" @change="resetLogPagination" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-amber-500">
                                     <option value="ALL">Semua Armada</option>
                                     <option v-for="car in vehicles" :key="car.id" :value="car.id">{{ car.plate }} - {{ car.model }}</option>
-                                </select>
-                            </div>
+                                </select>                            </div>
 
                             <div>
                                 <label class="block text-[10px] font-bold text-slate-400 uppercase mb-1">Bengkel Mitra</label>
@@ -1997,8 +1996,7 @@
             </div>
         </div>
 
-        <!-- MODAL LOG (INPUT & EDIT TRANSAKSI) -->
-        <div v-if="modals.log" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <!-- MODAL LOG (INPUT & EDIT TRANSAKSI) -->        <div v-if="modals.log" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
             <div :class="previewSource ? 'md:max-w-5xl lg:max-w-6xl' : 'max-w-xl'" class="bg-slate-900 border border-slate-800 w-full rounded-2xl p-4 sm:p-6 space-y-4 my-auto max-h-[92vh] overflow-y-auto touch-scroll transition-all duration-300">
                 <div class="flex justify-between items-center border-b border-slate-800 pb-3">
                     <h3 class="font-bold text-white text-sm sm:text-base flex items-center gap-2">
@@ -2997,8 +2995,7 @@
                     };
                 },
                 currentMonthActiveAndCompletedVehicles() {
-                    const now = new Date();
-                    const currM = now.getMonth() + 1;
+                    const now = new Date();                    const currM = now.getMonth() + 1;
                     const currY = now.getFullYear();
 
                     // 1. Sedang Servis (Active queue)
@@ -3997,8 +3994,7 @@
                 },
                 async toggleVehicleActive(car) {
                     if (!car || this._togglingVehicleKey) return;
-                    const firebaseKey = String(car._fbKey || '').trim();
-                    if (!firebaseKey) {
+                    const firebaseKey = String(car._fbKey || '').trim();                    if (!firebaseKey) {
                         this.showToast('Kunci Firebase armada tidak ditemukan. Muat ulang data lalu coba lagi.');
                         return;
                     }
@@ -4997,8 +4993,7 @@ PENTING:
 
                                             if (parsed.km) {
                                                 const kmNum = this.cleanNumber(parsed.km);
-                                                if (kmNum > 0) this.logForm.km = kmNum;
-                                            }
+                                                if (kmNum > 0) this.logForm.km = kmNum;                                            }
 
                                             // Auto-match fleet plate
                                             let matchedVehicleName = '';
@@ -5998,7 +5993,6 @@ function doPost(e) {
       } catch(e) {
         Logger.log("Sharing permission note: " + e.toString());
       }
-
       return ContentService.createTextOutput(JSON.stringify({
         status: 'success',
         fileUrl: file.getUrl(),
