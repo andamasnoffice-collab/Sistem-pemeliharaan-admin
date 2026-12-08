@@ -2633,22 +2633,26 @@
         import { initializeAuth, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, inMemoryPersistence } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getDatabase, ref, child, set, update, remove, get, onValue, onChildAdded, onChildChanged, onChildRemoved } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
 
-        // Fleet production target: the dedicated uns-fleet-service Firebase project.
-        // Keep the data root aligned with the Firebase project even if an external launcher
-        // injects an old __app_id value.
-        const appId = 'uns-fleet-service';
+        // TEST BRANCH ONLY: credentials are supplied in firebase-test-config.js.
+        // The data root is deliberately isolated from production regardless of Firebase project ID.
+        import { firebaseConfig } from './firebase-test-config.js';
+        const appId = 'uns-fleet-management-test';
 
-        const firebaseConfig = {
-            apiKey: "AIzaSyAi0Ucng_tl7jSC9gZtr0JItCBUtkt-vvU",
-            authDomain: "uns-fleet-service.firebaseapp.com",
-            databaseURL: "https://uns-fleet-service-default-rtdb.asia-southeast1.firebasedatabase.app",
-            projectId: "uns-fleet-service",
-            storageBucket: "uns-fleet-service.firebasestorage.app",
-            messagingSenderId: "881806830475",
-            appId: "1:881806830475:web:8dcf991ec95ae93b625d8e",
-            measurementId: "G-REWR64QLNH"
-        };
-        const TELEGRAM_RELAY_URL = 'https://script.google.com/macros/s/AKfycby_yqy5-1xKhExGRx2tkMu2xQRg0FY21EPupZtn753otG02XIntdsf7xTf4-Qr73IC17Q/exec';
+        const requiredFirebaseFields = ['apiKey', 'authDomain', 'databaseURL', 'projectId', 'appId'];
+        const missingFirebaseFields = requiredFirebaseFields.filter(key =>
+            !firebaseConfig || !String(firebaseConfig[key] || '').trim() ||
+            String(firebaseConfig[key]).includes('REPLACE_WITH_')
+        );
+        if (missingFirebaseFields.length) {
+            throw new Error('TEST FIREBASE BELUM DIKONFIGURASI. Lengkapi firebase-test-config.js: ' + missingFirebaseFields.join(', '));
+        }
+        if (firebaseConfig.projectId === 'uns-fleet-service' ||
+            String(firebaseConfig.databaseURL || '').includes('uns-fleet-service-default-rtdb')) {
+            throw new Error('DIBLOKIR: branch pengujian tidak boleh terhubung ke Firebase produksi uns-fleet-service.');
+        }
+
+        // External production notifications and relays are disabled in the isolated test branch.
+        const TELEGRAM_RELAY_URL = '';
 
         const app = initializeApp(firebaseConfig);
         const db = getDatabase(app);
