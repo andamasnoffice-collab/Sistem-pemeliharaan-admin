@@ -2,6 +2,7 @@ const projectId = "demo-uns-fleet-test";
 const apiKey = "demo-api-key";
 const authBase = "http://127.0.0.1:9099";
 const dbBase = "http://127.0.0.1:9000";
+const namespace = `${projectId}-default-rtdb`;
 const root = "/artifacts/uns-fleet-management-test/public/data/emulator-check";
 
 async function request(url, options = {}) {
@@ -28,12 +29,12 @@ if (signup.status !== 200) {
 const token = JSON.parse(signup.body).idToken;
 if (!token) throw new Error("Auth Emulator did not return an ID token.");
 
-const deniedRead = await request(`${dbBase}${root}.json`);
+const deniedRead = await request(`${dbBase}${root}.json?ns=${namespace}`);
 if (![401, 403].includes(deniedRead.status)) {
   throw new Error(`Unauthenticated RTDB read should be denied, got ${deniedRead.status}: ${deniedRead.body}`);
 }
 
-const write = await request(`${dbBase}${root}.json?auth=${encodeURIComponent(token)}`, {
+const write = await request(`${dbBase}${root}.json?ns=${namespace}&auth=${encodeURIComponent(token)}`, {
   method: "PUT",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ status: "ok", source: "firebase-emulator-ci" })
@@ -48,7 +49,7 @@ if (read.status !== 200 || JSON.parse(read.body)?.status !== "ok") {
 }
 
 const prodPath = "/artifacts/uns-fleet-service/public/data/emulator-check";
-const prodWrite = await request(`${dbBase}${prodPath}.json?auth=${encodeURIComponent(token)}`, {
+const prodWrite = await request(`${dbBase}${prodPath}.json?ns=${namespace}&auth=${encodeURIComponent(token)}`, {
   method: "PUT",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ shouldBeDenied: true })
