@@ -1,0 +1,26 @@
+name: Test branch validation
+
+on:
+  push:
+    branches:
+      - testing/index-7-upload
+  pull_request:
+    branches:
+      - testing/index-7-upload
+
+jobs:
+  static-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Validate app syntax and test Firebase isolation
+        run: python scripts/validate-static.py
