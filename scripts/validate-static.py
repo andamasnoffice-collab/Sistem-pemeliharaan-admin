@@ -33,17 +33,31 @@ config = CONFIG.read_text(encoding="utf-8")
 parser = ModuleExtractor()
 parser.feed(html)
 
-assert parser.modules, "Tidak ditemukan script module pada index.html"
-assert "firebase-test-config.js" in html, "index.html belum menggunakan konfigurasi Firebase pengujian"
-assert "uns-fleet-management-test" in html, "Namespace database pengujian tidak ditemukan"
-assert 'databaseURL: "https://uns-fleet-service-default-rtdb' not in html, "Konfigurasi URL Firebase produksi terdeteksi di index.html"
-assert "useFirebaseEmulators = true" in config, "Aplikasi harus menggunakan Firebase Emulator Suite"
-assert 'projectId: "demo-uns-fleet-test"' in config, "Project demo emulator tidak ditemukan"
+checks = {
+    "module_script": bool(parser.modules),
+    "test_config_import": "firebase-test-config.js" in html,
+    "test_namespace": "uns-fleet-management-test" in html,
+    "no_production_database_url": 'databaseURL: "https://uns-fleet-service-default-rtdb' not in html,
+    "emulator_enabled": "useFirebaseEmulators = true" in config,
+    "demo_project": 'projectId: "demo-uns-fleet-test"' in config,
+    "database_emulator": "connectDatabaseEmulator" in html,
+    "auth_emulator": "connectAuthEmulator" in html,
+}
+for name, passed in checks.items():
+    print(f"{name}: {'PASS' if passed else 'FAIL'}")
+assert all(checks.values()), "Firebase emulator isolation check failed."
 
 with tempfile.NamedTemporaryFile("w", suffix=".mjs", encoding="utf-8", delete=False) as temp:
     temp.write(parser.modules[-1])
     module_path = temp.name
 
-subprocess.run(["node", "--check", module_path], check=True)
-assert "connectDatabaseEmulator" in html and "connectAuthEmulator" in html, "Koneksi Auth/RTDB emulator tidak ditemukan"
-print("Static validation passed: HTML module syntax and Firebase emulator isolation.")
+result = subprocess.run(
+    ["node", "--check", module_path],
+    check=False,
+    capture_output=True,
+    text=True,
+    timeout=45
+)
+if result.returncode:
+    raise RuntimeError("JavaScript syntax check failed:\n" + result.stderr + result.stdout)
+print("JavaScript syntax: PASS")
