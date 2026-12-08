@@ -5461,26 +5461,40 @@ Ekstrak informasi berikut ke dalam format JSON:
                             'Penyimpanan log servis'
                         );
                         
-                        // Jangan menunggu onValue(logs). Gunakan snapshot lokal yang sudah memuat log baru,
-                        // sehingga statistik servis langsung konsisten setelah Save/Edit.
-                        const logsForCalculation = [
-                            ...(this.serviceLogs || []).filter(l => l.id !== newLog.id),
-                            newLog
+                        // Titik sukses transaksi adalah setelah Firebase mengonfirmasi penulisan log.
+                        // Statistik, Sheets, dan notifikasi merupakan proses lanjutan; kegagalannya
+                        // tidak boleh membuat admin mengira transaksi utama belum tersimpan.
+                        const savedLocalLog = { ...newLog, _fbKey: String(logId) };
+                        this.serviceLogs = [
+                            ...(this.serviceLogs || []).filter(l => String(l.id || '') !== String(newLog.id)),
+                            savedLocalLog
                         ];
-                        const vehicleSaved = await this.recalculateVehicleServiceStats(newLog.vehicleId, null, logsForCalculation);
-
-                        if (this.settings.autoSyncSheets && this.settings.sheetsWebhookUrl) {
-                            this.syncToGoogleSheets().catch(err => console.warn(err));
-                        }
-
                         this.pendingUploadFile = null;
                         this.detectedPlateMatch = '';
                         this.modals.log = false;
-                        const notifDetail = `Plat: ${newLog.vehicleId}\nBengkel: ${newLog.workshop}\nNo Invoice: ${newLog.invoiceNo || '-'}\nTotal Biaya: Rp ${Number(newLog.totalCost || 0).toLocaleString('id-ID')}\nOdometer: ${Number(newLog.km || 0).toLocaleString('id-ID')} KM`;
-                        if (vehicleSaved) {
-                            await this.dispatchSystemNotification('PENYELESAIAN SERVIS / NOTA DITERBITKAN', notifDetail);
+
+                        let statsUpdated = false;
+                        try {
+                            statsUpdated = await this.recalculateVehicleServiceStats(
+                                newLog.vehicleId,
+                                null,
+                                this.serviceLogs
+                            );
+                        } catch (statsError) {
+                            console.error('Log tersimpan, tetapi statistik servis gagal diperbarui:', statsError);
                         }
-                        this.showToast('✅ Log transaksi invoice berhasil disimpan!');
+
+                        if (this.settings.autoSyncSheets && this.settings.sheetsWebhookUrl) {
+                            this.syncToGoogleSheets().catch(err => console.warn('Sync Sheets setelah simpan log gagal:', err));
+                        }
+
+                        const notifDetail = `Plat: ${newLog.vehicleId}\\nBengkel: ${newLog.workshop}\\nNo Invoice: ${newLog.invoiceNo || '-'}\\nTotal Biaya: Rp ${Number(newLog.totalCost || 0).toLocaleString('id-ID')}\\nOdometer: ${Number(newLog.km || 0).toLocaleString('id-ID')} KM`;
+                        this.dispatchSystemNotification('PENYELESAIAN SERVIS / NOTA DITERBITKAN', notifDetail)
+                            .catch(err => console.warn('Notifikasi setelah simpan log gagal:', err));
+
+                        this.showToast(statsUpdated
+                            ? '✅ Log transaksi berhasil disimpan ke Firebase.'
+                            : 'Log tersimpan di Firebase, tetapi statistik armada belum berhasil diperbarui.');
                     } catch (error) {
                         console.error("Gagal simpan log:", error);
                         this.showToast('❌ Gagal menyimpan log: ' + error.message);
