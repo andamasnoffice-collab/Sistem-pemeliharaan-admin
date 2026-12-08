@@ -22,5 +22,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.x"
-      - name: Validate app syntax and test Firebase isolation
+      - name: Validate app syntax and emulator isolation
         run: python scripts/validate-static.py
+      - name: Set up Java for Firebase emulators
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Test Firebase Auth and Realtime Database emulator
+        run: npx --yes firebase-tools@latest emulators:exec --only auth,database --project demo-uns-fleet-test "node scripts/test-firebase-emulator.mjs"
