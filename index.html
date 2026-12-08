@@ -5488,7 +5488,7 @@ Ekstrak informasi berikut ke dalam format JSON:
                             this.syncToGoogleSheets().catch(err => console.warn('Sync Sheets setelah simpan log gagal:', err));
                         }
 
-                        const notifDetail = `Plat: ${newLog.vehicleId}\\nBengkel: ${newLog.workshop}\\nNo Invoice: ${newLog.invoiceNo || '-'}\\nTotal Biaya: Rp ${Number(newLog.totalCost || 0).toLocaleString('id-ID')}\\nOdometer: ${Number(newLog.km || 0).toLocaleString('id-ID')} KM`;
+                        const notifDetail = `Plat: ${newLog.vehicleId}\nBengkel: ${newLog.workshop}\nNo Invoice: ${newLog.invoiceNo || '-'}\nTotal Biaya: Rp ${Number(newLog.totalCost || 0).toLocaleString('id-ID')}\nOdometer: ${Number(newLog.km || 0).toLocaleString('id-ID')} KM`;
                         this.dispatchSystemNotification('PENYELESAIAN SERVIS / NOTA DITERBITKAN', notifDetail)
                             .catch(err => console.warn('Notifikasi setelah simpan log gagal:', err));
 
