@@ -2630,25 +2630,24 @@
     <script type="module">
         import { createApp } from "https://cdnjs.cloudflare.com/ajax/libs/vue/3.4.21/vue.esm-browser.prod.js";
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { initializeAuth, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, inMemoryPersistence } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getDatabase, ref, child, set, update, remove, get, onValue, onChildAdded, onChildChanged, onChildRemoved } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
+        import { initializeAuth, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, inMemoryPersistence, connectAuthEmulator } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getDatabase, ref, child, set, update, remove, get, onValue, onChildAdded, onChildChanged, onChildRemoved, connectDatabaseEmulator } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
 
-        // TEST BRANCH ONLY: credentials are supplied in firebase-test-config.js.
-        // The data root is deliberately isolated from production regardless of Firebase project ID.
-        import { firebaseConfig } from './firebase-test-config.js';
+        // TEST BRANCH ONLY: use Firebase Emulator Suite, never a production project.
+        import { firebaseConfig, useFirebaseEmulators, emulatorConfig } from './firebase-test-config.js';
         const appId = 'uns-fleet-management-test';
 
         const requiredFirebaseFields = ['apiKey', 'authDomain', 'databaseURL', 'projectId', 'appId'];
         const missingFirebaseFields = requiredFirebaseFields.filter(key =>
-            !firebaseConfig || !String(firebaseConfig[key] || '').trim() ||
-            String(firebaseConfig[key]).includes('REPLACE_WITH_')
+            !firebaseConfig || !String(firebaseConfig[key] || '').trim()
         );
         if (missingFirebaseFields.length) {
-            throw new Error('TEST FIREBASE BELUM DIKONFIGURASI. Lengkapi firebase-test-config.js: ' + missingFirebaseFields.join(', '));
+            throw new Error('Konfigurasi Firebase pengujian belum lengkap: ' + missingFirebaseFields.join(', '));
         }
         if (firebaseConfig.projectId === 'uns-fleet-service' ||
-            String(firebaseConfig.databaseURL || '').includes('uns-fleet-service-default-rtdb')) {
-            throw new Error('DIBLOKIR: branch pengujian tidak boleh terhubung ke Firebase produksi uns-fleet-service.');
+            String(firebaseConfig.databaseURL || '').includes('uns-fleet-service-default-rtdb') ||
+            !useFirebaseEmulators) {
+            throw new Error('DIBLOKIR: branch ini hanya boleh menggunakan Firebase Emulator Suite, bukan Firebase produksi.');
         }
 
         // External production notifications and relays are disabled in the isolated test branch.
@@ -2656,6 +2655,9 @@
 
         const app = initializeApp(firebaseConfig);
         const db = getDatabase(app);
+        if (useFirebaseEmulators) {
+            connectDatabaseEmulator(db, emulatorConfig.host, emulatorConfig.databasePort);
+        }
         // Struktur lama dipertahankan sebagai arsip/migrasi. Struktur v2 menjadi database aktif setelah diverifikasi.
         const LEGACY_DATA_ROOT = `artifacts/${appId}/public/data`;
         const HYBRID_DATA_ROOT = `artifacts/${appId}/public/data_v2`;
@@ -2671,6 +2673,10 @@
             // initializeAuth dapat dipanggil ulang jika modul sudah membuat Auth instance.
             auth = getAuth(app);
             console.warn("Firebase initializeAuth fallback:", authInitError);
+        }
+
+        if (useFirebaseEmulators) {
+            connectAuthEmulator(auth, emulatorConfig.authUrl, { disableWarnings: true });
         }
 
         const authReady = Promise.resolve(auth);
